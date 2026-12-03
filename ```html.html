@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Safety Checker (Standalone)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .history-scroll::-webkit-scrollbar { width: 6px; }
+        .history-scroll::-webkit-scrollbar-track { background: #1e293b; border-radius: 4px; }
+        .history-scroll::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        .history-scroll::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 min-h-screen text-slate-100 flex flex-col items-center py-10 px-4">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-2xl flex flex-col gap-6">
+        
+        <!-- Header -->
+        <div class="text-center mb-4">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-indigo-500/20 text-indigo-400 mb-4 shadow-lg shadow-indigo-500/10">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+            </div>
+            <h1 class="text-3xl font-bold tracking-tight text-white mb-2">URL Safety Checker</h1>
+            <p class="text-slate-400 text-sm">Analyze websites for potential risks. Runs 100% locally in your browser.</p>
+        </div>
+
+        <!-- Input Form -->
+        <div class="bg-slate-800/50 backdrop-blur-xl border border-slate-700 rounded-2xl p-6 shadow-xl">
+            <form id="checkForm" class="flex flex-col sm:flex-row gap-4">
+                <input type="text" id="urlInput" placeholder="Enter website URL (e.g., example.com)" class="flex-1 bg-slate-900/50 border border-slate-600 rounded-xl px-5 py-3 text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all" required>
+                <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2 whitespace-nowrap">
+                    <span>Check Safety</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                </button>
+            </form>
+        </div>
+
+        <!-- Result Card -->
+        <div id="resultCard" class="hidden rounded-2xl p-6 shadow-xl border transition-all duration-300">
+            <div class="flex items-start gap-4">
+                <div id="resultIcon" class="p-3 rounded-full flex-shrink-0 mt-1"></div>
+                <div class="flex-1">
+                    <h3 id="resultStatus" class="text-2xl font-bold mb-1"></h3>
+                    <p id="resultUrl" class="text-sm font-medium mb-4 break-all opacity-80"></p>
+                    <div id="resultIssues" class="space-y-2 text-sm"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- History Container -->
+        <div class="bg-slate-800/50 backdrop-blur-xl border border-slate-700 rounded-2xl p-6 shadow-xl mt-4">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    Recent Checks
+                </h2>
+                <div class="flex gap-3 items-center">
+                    <button id="clearHistoryBtn" class="text-xs text-slate-400 hover:text-red-400 transition-colors hidden">Clear All</button>
+                    <span class="text-xs px-2 py-1 rounded-full bg-emerald-500/20 text-emerald-400">Browser Storage Active</span>
+                </div>
+            </div>
+            <div id="historyList" class="history-scroll max-h-64 overflow-y-auto pr-2 space-y-3">
+                <div class="text-center text-slate-500 py-6 text-sm">No recent checks found.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        // DOM Elements
+        const form = document.getElementById('checkForm');
+        const urlInput = document.getElementById('urlInput');
+        const resultCard = document.getElementById('resultCard');
+        const resultIcon = document.getElementById('resultIcon');
+        const resultStatus = document.getElementById('resultStatus');
+        const resultUrl = document.getElementById('resultUrl');
+        const resultIssues = document.getElementById('resultIssues');
+        const historyList = document.getElementById('historyList');
+        const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+        const STORAGE_KEY = 'url_checker_history';
+
+        // Load history on startup
+        document.addEventListener('DOMContentLoaded', loadHistory);
+
+        // Core URL Analysis Logic
+        function analyzeURL(rawUrl) {
+            let processedUrl = rawUrl.trim();
+            let score = 100;
+            let issues = [];
+            let parsedUrl;
+
+            if (!processedUrl.startsWith('http://') && !processedUrl.startsWith('https://')) {
+                processedUrl = 'http://' + processedUrl; 
+                issues.push({ text: "Missing protocol. Assuming HTTP which is not secure.", type: "warning" });
+                score -= 10;
+            }
+
+            try {
+                parsedUrl = new URL(processedUrl);
+            } catch (e) {
+                return { status: 'Danger', rawUrl: rawUrl, score: 0, issues: [{ text: "Invalid URL structure.", type: "danger" }], colorTheme: 'red' };
+            }
+
+            if (parsedUrl.protocol === 'http:') {
+                score -= 30;
+                issues.push({ text: "Connection is not secure (HTTP). Data can be intercepted.", type: "danger" });
+            } else {
+                issues.push({ text: "Uses secure connection (HTTPS).", type: "safe" });
+            }
+
+            const ipv4Regex = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
+            if (ipv4Regex.test(parsedUrl.hostname)) {
+                score -= 50;
+                issues.push({ text: "Host is an IP address. Legitimate sites rarely use raw IPs.", type: "danger" });
+            }
+
+            const suspiciousKeywords = ['login', 'verify', 'update', 'secure', 'bank', 'account', 'credential', 'free', 'billing', 'support'];
+            let foundKeywords = suspiciousKeywords.filter(kw => parsedUrl.hostname.toLowerCase().includes(kw) || parsedUrl.pathname.toLowerCase().includes(kw));
+            
+            if (foundKeywords.length > 0) {
+                score -= (foundKeywords.length * 15);
+                issues.push({ text: `Suspicious keywords found: ${foundKeywords.join(', ')}.`, type: "warning" });
+            }
+
+            if (parsedUrl.hostname.length > 30) {
+                score -= 10;
+                issues.push({ text: "Unusually long domain name.", type: "warning" });
+            }
+            if ((parsedUrl.hostname.match(/-/g) || []).length > 2) {
+                 score -= 10;
+                 issues.push({ text: "Multiple hyphens in domain.", type: "warning" });
+            }
+
+            let finalStatus, colorTheme;
+            if (score <= 40) { finalStatus = 'Danger'; colorTheme = 'red'; }
+            else if (score < 80) { finalStatus = 'Warning'; colorTheme = 'yellow'; }
+            else { finalStatus = 'Safe'; colorTheme = 'emerald'; }
+
+            return { status: finalStatus, rawUrl: rawUrl, score: Math.max(0, score), issues: issues, colorTheme: colorTheme, timestamp: Date.now() };
+        }
+
+        // Display Results
+        function displayResult(result) {
+            resultCard.className = 'rounded-2xl p-6 shadow-xl border transition-all duration-500 mb-4';
+            resultIcon.className = 'p-3 rounded-full flex-shrink-0 mt-1';
+            resultStatus.className = 'text-2xl font-bold mb-1';
+
+            const colors = {
+                'red': { bg: 'bg-red-500/10', border: 'border-red-500/30', text: 'text-red-500', iconBg: 'bg-red-500/20' },
+                'yellow': { bg: 'bg-yellow-500/10', border: 'border-yellow-500/30', text: 'text-yellow-500', iconBg: 'bg-yellow-500/20' },
+                'emerald': { bg: 'bg-emerald-500/10', border: 'border-emerald-500/30', text: 'text-emerald-500', iconBg: 'bg-emerald-500/20' }
+            }[result.colorTheme];
+            
+            resultCard.classList.add(colors.bg, colors.border);
+            resultIcon.classList.add(colors.iconBg, colors.text);
+            resultStatus.classList.add(colors.text);
+
+            resultStatus.textContent = result.status;
+            resultUrl.textContent = result.rawUrl;
+            
+            // Set Icon
+            if (result.status === 'Safe') resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            else if (result.status === 'Warning') resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>`;
+            else resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>`;
+
+            resultIssues.innerHTML = result.issues.map(issue => {
+                let iconClass = 'text-slate-400';
+                if(issue.type === 'danger') iconClass = 'text-red-400';
+                if(issue.type === 'warning') iconClass = 'text-yellow-400';
+                if(issue.type === 'safe') iconClass = 'text-emerald-400';
+                return `<div class="flex items-start gap-2"><span class="${iconClass} mt-0.5">•</span><span class="text-slate-300">${issue.text}</span></div>`;
+            }).join('');
+
+            resultCard.classList.remove('hidden');
+        }
+
+        // Local Storage Management
+        function saveToHistory(result) {
+            let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+            history.unshift(result); // Add to top
+            if (history.length > 30) history.pop(); // Keep max 30 items
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+            renderHistory(history);
+        }
+
+        function loadHistory() {
+            let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+            renderHistory(history);
+        }
+
+        // Render History UI
+        function renderHistory(history) {
+            if (history.length === 0) {
+                historyList.innerHTML = `<div class="text-center text-slate-500 py-6 text-sm">No recent checks found.</div>`;
+                clearHistoryBtn.classList.add('hidden');
+                return;
+            }
+
+            clearHistoryBtn.classList.remove('hidden');
+            historyList.innerHTML = history.map(check => {
+                const theme = {
+                    'red': 'bg-red-500/10 text-red-500 border-red-500/20',
+                    'yellow': 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20',
+                    'emerald': 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                }[check.colorTheme] || 'bg-slate-700 text-slate-300 border-slate-600';
+                
+                const secondsPast = (Date.now() - check.timestamp) / 1000;
+                let timeStr = 'just now';
+                if(secondsPast > 60) timeStr = Math.floor(secondsPast/60) + 'm ago';
+                if(secondsPast > 3600) timeStr = Math.floor(secondsPast/3600) + 'h ago';
+                if(secondsPast > 86400) timeStr = Math.floor(secondsPast/86400) + 'd ago';
+
+                return `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-slate-900/30 border border-slate-700/50 hover:bg-slate-800 transition-colors">
+                    <div class="flex-1 min-w-0 pr-4">
+                        <p class="text-sm text-slate-300 truncate font-medium">${check.rawUrl}</p>
+                        <p class="text-xs text-slate-500 mt-1">${timeStr}</p>
+                    </div>
+                    <div class="flex-shrink-0 px-3 py-1 rounded-lg text-xs font-semibold border ${theme}">
+                        ${check.status}
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        // Event Listeners
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const url = urlInput.value;
+            if(!url) return;
+
+            const btn = form.querySelector('button');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = `<svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
+            btn.disabled = true;
+
+            await new Promise(r => setTimeout(r, 400)); // UI Feedback delay
+
+            const result = analyzeURL(url);
+            displayResult(result);
+            saveToHistory(result);
+
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+            urlInput.value = '';
+        });
+
+        clearHistoryBtn.addEventListener('click', () => {
+            localStorage.removeItem(STORAGE_KEY);
+            loadHistory();
+        });
+    </script>
+</body>
+</html>
